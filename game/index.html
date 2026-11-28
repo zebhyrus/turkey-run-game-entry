@@ -8,7 +8,8 @@
 <style>
   html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; overscroll-behavior: none; }
   html, body { margin: 0; height: 100%; min-height: 100dvh; overflow: hidden; background: #2b1a12; overscroll-behavior: none; }
-  #game { position: fixed; inset: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); display: block; touch-action: none; }
+  #world3d { position: fixed; inset: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); width: 100%; height: 100%; display: block; }
+  #game { position: fixed; inset: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); width: 100%; height: 100%; display: block; touch-action: none; z-index: 1; }
   #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .touch-btn { display: none; position: fixed; z-index: 10; align-items: center; justify-content: center; border: 2px solid rgba(255,210,63,0.6); border-radius: 50%; background: rgba(43,26,18,0.55); color: #ffd23f; font: bold 20px sans-serif; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   .touch-btn:active { transform: scale(0.94); background: rgba(255,210,63,0.35); }
@@ -23,6 +24,7 @@
 </style>
 </head>
 <body>
+<canvas id="world3d" aria-hidden="true"></canvas>
 <canvas id="game" aria-label="Turkey Run: a turkey escapes the farmer across three farm zones"></canvas>
 <p id="status" role="status" aria-live="polite"></p>
 <button id="btn-left" class="touch-btn" type="button" aria-label="Move lane left">◀</button>
@@ -30,6 +32,9 @@
 <button id="btn-slide" class="touch-btn" type="button" aria-label="Slide">SLIDE</button>
 <button id="btn-sprint" class="touch-btn" type="button" aria-label="Sprint">RUN</button>
 <button id="btn-jump" class="touch-btn" type="button" aria-label="Jump">JUMP</button>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js" } }
+</script>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 // World: spawning, zones, the chasing farmer, the guard dog and pickups.
-import { ZONES, SPAWN_EVERY, LANE_Y, TURKEY_X, zoneFor } from './config.js';
+import { ZONES, SPAWN_EVERY, LANE_Y, TURKEY_X, SPRINT_MULT, zoneFor } from './config.js';
 import { pick, range, chance } from './random.js';
 
 export function createWorld(rand) {
@@ -39,13 +39,24 @@ export function createWorld(rand) {
     return false;
   }
 
+  // v3: gaps are measured in TIME at the fastest speed the player can
+  // reach (zone cruise speed x sprint multiplier), not at the speed at
+  // spawn time. v2 measured at cruise speed, so a player who started
+  // sprinting after a pair spawned compressed the time gap to ~0.56 s and
+  // could no longer double-jump it. Same-lane threats stay >= 0.9 s apart
+  // and pair gaps stay >= ~0.55 s apart even at full sprint.
+  function maxSpeed() {
+    return ZONES[world.zone].speed * SPRINT_MULT;
+  }
+
   // True when a threat arriving at tNew (seconds from now) in this lane is
   // at least 0.9 s away from every live threat in the lane, except jump-kind
   // threats arriving within 0.15 s, which a single jump clears.
   function arrivalSafe(lane, tNew) {
+    const sp = maxSpeed();
     for (const o of world.obstacles) {
       if (o.lane !== lane) continue;
-      const gap = Math.abs((o.x - TURKEY_X) / world.speed - tNew);
+      const gap = Math.abs((o.x - TURKEY_X) / sp - tNew);
       if (o.kind === 'knife' ? gap < 0.9 : (gap > 0.15 && gap < 0.9)) return false;
     }
     return true;
@@ -63,10 +74,10 @@ export function createWorld(rand) {
     if (z >= 1) kinds.push('oven', 'fence', 'knife');
     if (z >= 2) kinds.push('oven', 'knife', 'fence', 'rolling');
     const kind = pick(rand, kinds);
-    const minGap = world.speed * 0.9;
+    const minGap = maxSpeed() * 0.9;
     const x = 1380;
     if (kind === 'rolling') {
-      const tRo = 1130 / (world.speed + 120);
+      const tRo = 1130 / (maxSpeed() + 120);
       const lanes = [0, 1, 2].sort(() => rand() - 0.5);
       let roLane = -1;
       for (const l of lanes) {
@@ -74,7 +85,7 @@ export function createWorld(rand) {
         if (laneBlocked(l, x, minGap)) continue;
         if (!arrivalSafe(l, tRo)) continue;
         if (world.dog && world.dog.lane === l) {
-          const gap = Math.abs((world.dog.x - TURKEY_X) / (world.speed + 150) - tRo);
+          const gap = Math.abs((world.dog.x - TURKEY_X) / (maxSpeed() + 150) - tRo);
           if (gap > 0.15 && gap < 0.9) continue;
         }
         roLane = l;
@@ -92,8 +103,10 @@ export function createWorld(rand) {
       const other = (lane + 1 + Math.floor(rand() * 2)) % 3;
       const kind2 = pick(rand, ['oven', 'knife', 'fence']);
       const size2 = { oven: [84, 78], knife: [70, 110], fence: [76, 64] }[kind2];
-      const minGap2 = (kind === 'knife' || kind2 === 'knife') ? 300 : 260;
-      const x2 = x + range(rand, minGap2, 340);
+      // Pair gap in time at sprint speed: at least ~0.55 s even sprinting,
+      // and never below the v2 pixel floors (300 with a knife, else 260).
+      const minGap2 = Math.max((kind === 'knife' || kind2 === 'knife') ? 300 : 260, 0.55 * maxSpeed());
+      const x2 = x + range(rand, minGap2, minGap2 + 80);
       let lane2 = -1;
       if (!laneBlocked(other, x2, minGap)) lane2 = other;
       else {
@@ -160,7 +173,7 @@ export function createWorld(rand) {
     }
     world.dogTimer -= dt;
     if (world.dogTimer <= 0 && !world.dog) {
-      const tDog = 1130 / (world.speed + 150);
+      const tDog = 1130 / (maxSpeed() + 150);
       const lanes = [0, 1, 2].sort(() => rand() - 0.5);
       let dogLane = -1;
       for (const l of lanes) {
@@ -169,7 +182,7 @@ export function createWorld(rand) {
         if (world.rollingOven) {
           const roLane = Math.max(0, Math.min(2, Math.round(world.rollingOven.lane)));
           if (roLane === l) {
-            const gap = Math.abs((world.rollingOven.x - TURKEY_X) / (world.speed + 120) - tDog);
+            const gap = Math.abs((world.rollingOven.x - TURKEY_X) / (maxSpeed() + 120) - tDog);
             if (gap > 0.15 && gap < 0.9) continue;
           }
         }

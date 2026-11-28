@@ -4,7 +4,7 @@ import { makeRandom } from './random.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
 import { createWorld } from './world.js';
-import { drawWorld } from './render.js';
+import { createAdapter3D } from './adapter3d.js';
 import { drawHud, drawTitle, drawEnd, drawPaused } from './hud.js';
 import { sceneFromUrl, stageScene } from './shots.js';
 
@@ -29,6 +29,7 @@ const REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
+const adapter3d = createAdapter3D();
 const statusEl = document.getElementById('status');
 const audio = createAudio();
 const seed = 20261128;
@@ -306,15 +307,11 @@ function resize() {
 function render() {
   ctx.clearRect(0, 0, VIEW_W, VIEW_H);
   if (game.phase === 'title') {
-    drawWorld(ctx, game, game.time);
+    adapter3d.update(game);
     drawTitle(ctx, game);
     return;
   }
-  const shakeAmp = REDUCED ? 0 : easeOut(game.shake);
-  ctx.save();
-  ctx.translate((Math.random() * 2 - 1) * 10 * shakeAmp, (Math.random() * 2 - 1) * 8 * shakeAmp);
-  drawWorld(ctx, game, game.time);
-  ctx.restore();
+  adapter3d.update(game);
   drawHud(ctx, game);
   if (game.phase === 'end') drawEnd(ctx, game);
   if (game.paused) drawPaused(ctx);
@@ -405,4 +402,5 @@ if (scene) {
 }
 window.__game = game;
 window.__input = input;
+window.__renderer3dStats = () => adapter3d.stats();
 requestAnimationFrame(loop);
