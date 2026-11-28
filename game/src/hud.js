@@ -277,8 +277,8 @@ export function drawTitle(ctx, game) {
   ctx.font = 'bold 24px sans-serif';
   ctx.lineWidth = 5;
   ctx.strokeStyle = '#2b1a12';
-  ctx.strokeText('★ SKOR TERTINGGI: ' + best, 640, 768);
-  ctx.fillText('★ SKOR TERTINGGI: ' + best, 640, 768);
+  ctx.strokeText('★ BEST SCORE: ' + best, 640, 768);
+  ctx.fillText('★ BEST SCORE: ' + best, 640, 768);
   ctx.textAlign = 'left';
 }
 
@@ -320,7 +320,7 @@ export function drawEnd(ctx, game) {
     ctx.fill();
     ctx.fillStyle = '#2b1a12';
     ctx.font = 'bold 22px sans-serif';
-    ctx.fillText('★ SKOR TERTINGGI BARU! ★', 0, 8);
+    ctx.fillText('★ NEW BEST SCORE! ★', 0, 8);
     ctx.restore();
   }
   ctx.save();
@@ -338,7 +338,7 @@ export function drawEnd(ctx, game) {
   ctx.fillText(Math.floor(game.world.distance) + ' m   ·   ' + game.corn + ' corn   ·   ' + game.knivesDodged + ' knives dodged', 0, 45);
   ctx.fillStyle = '#ffd23f';
   ctx.font = 'bold 22px sans-serif';
-  ctx.fillText('SKOR TERTINGGI: ' + best, 0, 82);
+  ctx.fillText('BEST SCORE: ' + best, 0, 82);
   ctx.restore();
   ctx.save();
   ctx.translate(640, 645);
