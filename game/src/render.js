@@ -1,5 +1,40 @@
 // Render: the farm world and every character, drawn by hand on canvas.
-import { VIEW_W, VIEW_H, TURKEY_X, LANE_Y, LANE_SCALE, ZONES, GROUND_TOP } from './config.js';
+import { VIEW_W, VIEW_H, TURKEY_X, LANE_Y, LANE_SCALE, ZONES, GROUND_TOP, SLIDE_TIME } from './config.js';
+
+// Cubic-bezier(0.23, 1, 0.32, 1) evaluated exactly (Newton iteration on x).
+function easeOut(p) {
+  if (p <= 0) return 0;
+  if (p >= 1) return 1;
+  let u = p;
+  for (let i = 0; i < 5; i++) {
+    const x = 3 * (1 - u) * (1 - u) * u * 0.23 + 3 * (1 - u) * u * u * 0.32 + u * u * u;
+    const dx = 3 * (1 - u) * (1 - u) * 0.23 + 6 * (1 - u) * u * (0.32 - 0.23) + 3 * u * u * (1 - 0.32);
+    if (Math.abs(dx) < 1e-6) break;
+    u = Math.max(0, Math.min(1, u - (x - p) / dx));
+  }
+  return 3 * (1 - u) * (1 - u) * u * 1 + 3 * (1 - u) * u * u * 1 + u * u * u;
+}
+
+// Cubic-bezier(0.77, 0, 0.175, 1) for on-screen movement blends.
+function easeInOut(p) {
+  if (p <= 0) return 0;
+  if (p >= 1) return 1;
+  let u = p;
+  for (let i = 0; i < 5; i++) {
+    const x = 3 * (1 - u) * (1 - u) * u * 0.77 + 3 * (1 - u) * u * u * 0.175 + u * u * u;
+    const dx = 3 * (1 - u) * (1 - u) * 0.77 + 6 * (1 - u) * u * (0.175 - 0.77) + 3 * u * u * (1 - 0.175);
+    if (Math.abs(dx) < 1e-6) break;
+    u = Math.max(0, Math.min(1, u - (x - p) / dx));
+  }
+  return 3 * (1 - u) * (1 - u) * u * 0 + 3 * (1 - u) * u * u * 1 + u * u * u;
+}
+
+function lerpColor(hexA, hexB, t) {
+  const a = [1, 3, 5].map((i) => parseInt(hexA.slice(i, i + 2), 16));
+  const b = [1, 3, 5].map((i) => parseInt(hexB.slice(i, i + 2), 16));
+  const c = a.map((v, i) => Math.round(v + (b[i] - v) * t));
+  return 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')';
+}
 
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -11,13 +46,37 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function drawTurkey(ctx, x, y, scale, t, sliding, jumping) {
+function drawTurkey(ctx, x, y, scale, t, sliding, jumping, turkey, lean) {
+  const tk = turkey || {};
+  let sx = 1, sy = 1;
+  if (sliding) {
+    const p = Math.max(0, Math.min(1, (SLIDE_TIME - (tk.slideT || 0)) / 0.1));
+    const e = easeOut(p);
+    sx = 1 + (1.35 - 1) * e;
+    sy = 1 + (0.62 - 1) * e;
+  } else if ((tk.slideOutT || 0) > 0) {
+    const e = easeOut(1 - tk.slideOutT / 0.16);
+    sx = 1.35 + (1 - 1.35) * e;
+    sy = 0.62 + (1 - 0.62) * e;
+  } else if ((tk.crouchT || 0) > 0) {
+    sx = 1.12; sy = 0.88;
+  } else if ((tk.landT || 0) > 0) {
+    sx = 1.18; sy = 0.82;
+  } else if ((tk.settleT || 0) > 0) {
+    const e = easeOut(1 - tk.settleT / 0.16);
+    sx = 1.18 + (1 - 1.18) * e;
+    sy = 0.82 + (1 - 0.82) * e;
+  } else if (jumping) {
+    if ((tk.jumpV || 0) > 0) { sx = 0.92; sy = 1.10; }
+    else { sx = 1.06; sy = 0.94; }
+  }
   ctx.save();
   ctx.translate(x, y);
-  ctx.scale(scale, scale);
-  if (sliding) ctx.scale(1.35, 0.62);
+  ctx.rotate(lean || 0);
+  ctx.scale(scale * sx, scale * sy);
   const bob = jumping ? 0 : Math.sin(t * 14) * 2;
   const legSwing = Math.sin(t * 14) * 7;
+  const tailLag = Math.max(-0.12, Math.min(0.12, -(tk.jumpV || 0) * 0.00012));
   ctx.fillStyle = '#7a4a21';
   ctx.fillRect(-14 + legSwing, 26 + bob, 6, 16);
   ctx.fillRect(8 - legSwing, 26 + bob, 6, 16);
@@ -28,10 +87,21 @@ function drawTurkey(ctx, x, y, scale, t, sliding, jumping) {
   ctx.beginPath();
   ctx.ellipse(0, 4 + bob, 34, 28, 0, 0, Math.PI * 2);
   ctx.fill();
+  ctx.save();
+  ctx.translate(-2, 0);
+  ctx.rotate(Math.sin(t * 14) * 0.55);
+  ctx.fillStyle = '#8b5e34';
+  ctx.beginPath();
+  ctx.ellipse(0, 4, 16, 9, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#7a4a21';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
   ctx.fillStyle = '#c1442e';
   for (let i = -2; i <= 2; i++) {
     ctx.beginPath();
-    ctx.ellipse(-30 + i * 4, -8 + bob - Math.abs(i) * 9, 9, 20, -0.5 + i * 0.28, 0, Math.PI * 2);
+    ctx.ellipse(-30 + i * 4, -8 + bob - Math.abs(i) * 9, 9, 20, -0.5 + i * 0.28 + tailLag, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.fillStyle = '#e8b04b';
@@ -160,7 +230,17 @@ function drawOven(ctx, x, y, scale, t, rolling) {
   roundRect(ctx, -34, -32, 68, 30, 5);
   ctx.fill();
   ctx.fillStyle = '#ff8c1a';
-  ctx.fillRect(-30, -28, 60, 22);
+  if (x < 900) {
+    const pulse = 1 + 0.05 * Math.sin(t * 8);
+    ctx.save();
+    ctx.translate(0, -17);
+    ctx.scale(pulse, pulse);
+    ctx.translate(0, 17);
+    ctx.fillRect(-30, -28, 60, 22);
+    ctx.restore();
+  } else {
+    ctx.fillRect(-30, -28, 60, 22);
+  }
   ctx.fillStyle = '#ffd23f';
   ctx.beginPath();
   ctx.arc(-12, -17, 6, 0, Math.PI * 2);
@@ -199,6 +279,17 @@ function drawKnife(ctx, x, y, scale, t) {
   ctx.fillStyle = '#7a4a21';
   roundRect(ctx, -8, -78, 16, 22, 4);
   ctx.fill();
+  if (x < 900) {
+    ctx.save();
+    ctx.globalAlpha = 0.5 + 0.5 * Math.sin(t * 12);
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-9, -34);
+    ctx.lineTo(9, 6);
+    ctx.stroke();
+    ctx.restore();
+  }
   ctx.restore();
 }
 
@@ -271,12 +362,17 @@ function drawPickup(ctx, kind, x, y, scale, t) {
   ctx.restore();
 }
 
-function drawScenery(ctx, zone, scroll, t) {
+function drawScenery(ctx, zone, scroll, t, blend, prevZone) {
   const z = ZONES[zone];
+  const b = (blend === undefined) ? 1 : blend;
+  const pz = (prevZone === undefined || prevZone === zone) ? zone : prevZone;
+  const be = easeInOut(Math.max(0, Math.min(1, b)));
+  const skyColor = b >= 1 ? z.sky : lerpColor(ZONES[pz].sky, z.sky, be);
+  const groundColor = b >= 1 ? z.ground : lerpColor(ZONES[pz].ground, z.ground, be);
   const sky = ctx.createLinearGradient(0, 0, 0, VIEW_H);
-  sky.addColorStop(0, z.sky);
+  sky.addColorStop(0, skyColor);
   sky.addColorStop(0.55, '#f7d08a');
-  sky.addColorStop(1, z.ground);
+  sky.addColorStop(1, groundColor);
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   ctx.fillStyle = '#fff3c4';
@@ -306,7 +402,7 @@ function drawScenery(ctx, zone, scroll, t) {
     ctx.arc(tx + 38, top + 26, 20, 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.fillStyle = z.ground;
+  ctx.fillStyle = groundColor;
   ctx.fillRect(0, GROUND_TOP, VIEW_W, VIEW_H - GROUND_TOP);
   ctx.fillStyle = 'rgba(0,0,0,0.12)';
   for (const y of LANE_Y) ctx.fillRect(0, y + 34, VIEW_W, 6);
@@ -317,6 +413,8 @@ function drawScenery(ctx, zone, scroll, t) {
     ctx.fillRect(lx, ly, 10, 5);
   }
   if (zone === 1) {
+    ctx.save();
+    ctx.globalAlpha = b;
     ctx.fillStyle = '#a33327';
     ctx.fillRect(980, 330, 220, 170);
     ctx.fillStyle = '#7a241c';
@@ -328,8 +426,11 @@ function drawScenery(ctx, zone, scroll, t) {
     ctx.fill();
     ctx.fillStyle = '#f7d08a';
     ctx.fillRect(1050, 420, 80, 80);
+    ctx.restore();
   }
   if (zone === 2) {
+    ctx.save();
+    ctx.globalAlpha = b;
     ctx.fillStyle = '#2f5d23';
     for (let i = 0; i < 5; i++) {
       const tx = 900 + i * 80;
@@ -340,12 +441,13 @@ function drawScenery(ctx, zone, scroll, t) {
       ctx.closePath();
       ctx.fill();
     }
+    ctx.restore();
   }
 }
 
 export function drawWorld(ctx, game, t) {
   const zone = game.world.zone;
-  drawScenery(ctx, zone, game.world.scroll, t);
+  drawScenery(ctx, zone, game.world.scroll, t, game.world.zoneBlend, game.world.prevZone);
   for (const p of game.world.pickups) {
     drawPickup(ctx, p.kind, p.x, LANE_Y[p.lane] - 10, LANE_SCALE[p.lane], t);
   }
@@ -360,6 +462,25 @@ export function drawWorld(ctx, game, t) {
     const ro = game.world.rollingOven;
     const lane = Math.max(0, Math.min(2, Math.round(ro.lane)));
     drawOven(ctx, ro.x, LANE_Y[lane] + 34, LANE_SCALE[lane], t, true);
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#c1442e';
+    ctx.font = 'bold 30px sans-serif';
+    ctx.fillText('!', ro.x, LANE_Y[lane] - 52);
+    ctx.beginPath();
+    const cy = LANE_Y[lane] - 34;
+    if (ro.dir >= 0) {
+      ctx.moveTo(ro.x - 8, cy - 8);
+      ctx.lineTo(ro.x + 10, cy);
+      ctx.lineTo(ro.x - 8, cy + 8);
+    } else {
+      ctx.moveTo(ro.x + 8, cy - 8);
+      ctx.lineTo(ro.x - 10, cy);
+      ctx.lineTo(ro.x + 8, cy + 8);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
   }
   if (game.world.dog) {
     const d = game.world.dog;
@@ -372,14 +493,21 @@ export function drawWorld(ctx, game, t) {
   const blink = game.turkey.invuln > 0 && Math.floor(t * 12) % 2 === 0;
   if (!blink) {
     const jumpH = game.turkey.jumpY;
-    drawTurkey(ctx, TURKEY_X, LANE_Y[game.turkey.lane] + 30 - jumpH, LANE_SCALE[game.turkey.lane], t, game.turkey.sliding, jumpH > 4);
+    drawTurkey(ctx, TURKEY_X, game.turkey.laneY + 30 - jumpH, game.turkey.laneScale, t, game.turkey.sliding, jumpH > 4, game.turkey, game.turkey.lean);
   }
   if (game.shield) {
     ctx.strokeStyle = 'rgba(255,210,63,0.9)';
     ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.arc(TURKEY_X, LANE_Y[game.turkey.lane] - 6 - game.turkey.jumpY, 62, 0, Math.PI * 2);
+    ctx.arc(TURKEY_X, game.turkey.laneY - 6 - game.turkey.jumpY, 62, 0, Math.PI * 2);
     ctx.stroke();
+  }
+  for (const p of game.particles) {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+    ctx.restore();
   }
 }
 

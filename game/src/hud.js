@@ -1,6 +1,25 @@
 // HUD: score, distance, feathers, stamina, zone, goals, combo and banners.
 import { VIEW_W, VIEW_H, ZONES, GOALS, ESCAPE_METERS } from './config.js';
 
+// Cubic-bezier(0.23, 1, 0.32, 1) evaluated exactly (Newton iteration on x).
+function easeOut(p) {
+  if (p <= 0) return 0;
+  if (p >= 1) return 1;
+  let u = p;
+  for (let i = 0; i < 5; i++) {
+    const x = 3 * (1 - u) * (1 - u) * u * 0.23 + 3 * (1 - u) * u * u * 0.32 + u * u * u;
+    const dx = 3 * (1 - u) * (1 - u) * 0.23 + 6 * (1 - u) * u * (0.32 - 0.23) + 3 * u * u * (1 - 0.32);
+    if (Math.abs(dx) < 1e-6) break;
+    u = Math.max(0, Math.min(1, u - (x - p) / dx));
+  }
+  return 3 * (1 - u) * (1 - u) * u * 1 + 3 * (1 - u) * u * u * 1 + u * u * u;
+}
+
+function popScale(et, delayMs) {
+  const p = Math.max(0, Math.min(1, (et - delayMs / 1000) / 0.2));
+  return 0.96 + 0.04 * easeOut(p);
+}
+
 function panel(ctx, x, y, w, h) {
   ctx.fillStyle = 'rgba(43,26,18,0.82)';
   ctx.beginPath();
@@ -91,6 +110,11 @@ export function drawHud(ctx, game) {
   ctx.fillStyle = '#fff';
   ctx.font = 'bold 16px sans-serif';
   ctx.fillText('CORN ' + game.corn + '   KNIVES ' + game.knivesDodged, 200, 168);
+  ctx.fillStyle = game.muted ? '#c1442e' : '#4e9b47';
+  ctx.font = 'bold 18px sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText((game.muted ? 'MUSIC OFF' : 'MUSIC ON') + '  ·  M', 1264, 168);
+  ctx.textAlign = 'left';
 
   ctx.fillStyle = 'rgba(43,26,18,0.82)';
   ctx.beginPath();
@@ -104,26 +128,32 @@ export function drawHud(ctx, game) {
 
   if (game.banner && game.banner.time > 0) {
     const a = Math.min(1, game.banner.time * 2);
+    const age = 2.2 - game.banner.time;
+    const p = game.banner.time > 2.2 ? 1 : Math.min(1, age / 0.2);
+    const scale = 0.94 + 0.06 * easeOut(p);
+    ctx.save();
     ctx.globalAlpha = a;
+    ctx.translate(VIEW_W / 2, 300);
+    ctx.scale(scale, scale);
     ctx.font = 'bold 52px sans-serif';
     ctx.textAlign = 'center';
     ctx.lineWidth = 8;
     ctx.strokeStyle = '#2b1a12';
-    ctx.strokeText(game.banner.text, VIEW_W / 2, 300);
+    ctx.strokeText(game.banner.text, 0, 0);
     ctx.fillStyle = game.banner.color || '#ffd23f';
-    ctx.fillText(game.banner.text, VIEW_W / 2, 300);
+    ctx.fillText(game.banner.text, 0, 0);
     if (game.banner.sub) {
       ctx.font = 'bold 24px sans-serif';
       ctx.lineWidth = 6;
-      ctx.strokeText(game.banner.sub, VIEW_W / 2, 340);
+      ctx.strokeText(game.banner.sub, 0, 40);
       ctx.fillStyle = '#fff';
-      ctx.fillText(game.banner.sub, VIEW_W / 2, 340);
+      ctx.fillText(game.banner.sub, 0, 40);
     }
-    ctx.globalAlpha = 1;
+    ctx.restore();
     ctx.textAlign = 'left';
   }
   if (game.flash > 0) {
-    ctx.fillStyle = 'rgba(193,68,46,' + Math.min(0.45, game.flash * 0.4) + ')';
+    ctx.fillStyle = 'rgba(193,68,46,' + Math.min(0.45, 0.4 * easeOut(game.flash)) + ')';
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   }
 }
@@ -139,6 +169,19 @@ export function goalDone(game) {
 export function drawTitle(ctx, game) {
   ctx.fillStyle = 'rgba(43,26,18,0.55)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const floatY = reduced ? 0 : Math.sin(game.time * 1.6) * 6;
+  ctx.save();
+  ctx.fillStyle = '#fff';
+  for (let i = 0; i < 3; i++) {
+    const fx = reduced ? 200 + i * 430 : (game.time * 20 + i * 430) % 1400 - 60;
+    const fy = reduced ? 180 + i * 120 : 180 + i * 120 + Math.sin(game.time * 1.1 + i * 2.1) * 14;
+    ctx.globalAlpha = 0.5;
+    ctx.beginPath();
+    ctx.ellipse(fx, fy, 9, 16, 0.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
   ctx.fillStyle = '#ffd23f';
   ctx.font = 'bold 26px sans-serif';
   ctx.textAlign = 'center';
@@ -147,18 +190,18 @@ export function drawTitle(ctx, game) {
   ctx.font = 'bold 110px sans-serif';
   ctx.lineWidth = 10;
   ctx.strokeStyle = '#2b1a12';
-  ctx.strokeText('TURKEY RUN', 640, 270);
-  ctx.fillText('TURKEY RUN', 640, 270);
+  ctx.strokeText('TURKEY RUN', 640, 270 + floatY);
+  ctx.fillText('TURKEY RUN', 640, 270 + floatY);
   ctx.fillStyle = '#ffe9a8';
   ctx.font = 'bold 30px sans-serif';
-  ctx.fillText('Outrun the farmer. Dodge the oven and the carving knife.', 640, 320);
+  ctx.fillText('Outrun the farmer. Dodge the oven and the carving knife.', 640, 320 + floatY);
   ctx.fillStyle = '#2b1a12';
   ctx.beginPath();
-  ctx.roundRect(380, 360, 520, 64, 14);
+  ctx.roundRect(380, 360 + floatY, 520, 64, 14);
   ctx.fill();
   ctx.fillStyle = '#ffd23f';
   ctx.font = 'bold 26px sans-serif';
-  ctx.fillText('3 ZONES · 3 POWER UPS · 2 ENDINGS', 640, 400);
+  ctx.fillText('3 ZONES · 3 POWER UPS · 2 ENDINGS', 640, 400 + floatY);
   ctx.fillStyle = '#fff';
   ctx.font = 'bold 22px sans-serif';
   ctx.fillText('Farmyard · Barn · Forest Edge', 640, 460);
@@ -180,36 +223,49 @@ export function drawEnd(ctx, game) {
   ctx.fillStyle = 'rgba(43,26,18,0.72)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   const won = game.ending === 'escaped';
+  const et = (typeof game.endT === 'number') ? game.endT : 9;
   ctx.textAlign = 'center';
+  ctx.save();
+  ctx.translate(640, 260);
+  ctx.scale(popScale(et, 0), popScale(et, 0));
   ctx.fillStyle = won ? '#4e9b47' : '#c1442e';
   ctx.font = 'bold 96px sans-serif';
   ctx.lineWidth = 10;
   ctx.strokeStyle = '#2b1a12';
-  ctx.strokeText(won ? 'ESCAPED!' : 'CAUGHT!', 640, 260);
-  ctx.fillText(won ? 'ESCAPED!' : 'CAUGHT!', 640, 260);
+  ctx.strokeText(won ? 'ESCAPED!' : 'CAUGHT!', 0, 0);
+  ctx.fillText(won ? 'ESCAPED!' : 'CAUGHT!', 0, 0);
   ctx.fillStyle = '#fff';
   ctx.font = 'bold 28px sans-serif';
-  ctx.fillText(won ? 'The turkey made it past the Forest Edge. Dinner is cancelled.' : 'The farmer got his Thanksgiving dinner after all.', 640, 320);
-  panel(ctx, 440, 360, 400, 190);
+  ctx.fillText(won ? 'The turkey made it past the Forest Edge. Dinner is cancelled.' : 'The farmer got his Thanksgiving dinner after all.', 0, 60);
+  ctx.restore();
+  ctx.save();
+  ctx.translate(640, 455);
+  ctx.scale(popScale(et, 80), popScale(et, 80));
+  panel(ctx, -200, -95, 400, 190);
   ctx.fillStyle = '#ffd23f';
   ctx.font = 'bold 18px sans-serif';
-  ctx.fillText('FINAL SCORE', 640, 392);
+  ctx.fillText('FINAL SCORE', 0, -63);
   ctx.fillStyle = '#fff';
   ctx.font = 'bold 56px sans-serif';
-  ctx.fillText(String(Math.floor(game.score)), 640, 452);
+  ctx.fillText(String(Math.floor(game.score)), 0, -3);
   ctx.fillStyle = '#ffe9a8';
   ctx.font = 'bold 20px sans-serif';
-  ctx.fillText(Math.floor(game.world.distance) + ' m   ·   ' + game.corn + ' corn   ·   ' + game.knivesDodged + ' knives dodged', 640, 500);
+  ctx.fillText(Math.floor(game.world.distance) + ' m   ·   ' + game.corn + ' corn   ·   ' + game.knivesDodged + ' knives dodged', 0, 45);
+  ctx.restore();
+  ctx.save();
+  ctx.translate(640, 612);
+  ctx.scale(popScale(et, 160), popScale(et, 160));
   ctx.fillStyle = '#2b1a12';
   ctx.beginPath();
-  ctx.roundRect(480, 580, 320, 64, 14);
+  ctx.roundRect(-160, -32, 320, 64, 14);
   ctx.fill();
   ctx.fillStyle = '#ffd23f';
   ctx.font = 'bold 28px sans-serif';
-  ctx.fillText('RESTART', 640, 622);
+  ctx.fillText('RESTART', 0, 10);
   ctx.fillStyle = '#fff';
   ctx.font = 'bold 20px sans-serif';
-  ctx.fillText('Press ENTER or click RESTART to run again', 640, 680);
+  ctx.fillText('Press ENTER or click RESTART to run again', 0, 68);
+  ctx.restore();
   ctx.textAlign = 'left';
 }
 

@@ -1,5 +1,5 @@
 // Shots: deterministic staged scenes for screenshots, driven by ?scene= or ?shot=.
-import { ZONES } from './config.js';
+import { ZONES, LANE_Y, LANE_SCALE } from './config.js';
 
 export function sceneFromUrl() {
   const q = new URLSearchParams(window.location.search);
@@ -27,6 +27,8 @@ export function stageScene(game, name) {
     game.stamina = 62;
     game.lives = 3;
     game.turkey.lane = 1;
+    game.turkey.laneY = LANE_Y[1];
+    game.turkey.laneScale = LANE_SCALE[1];
     game.turkey.jumpY = 0;
     w.obstacles = [
       { kind: 'oven', x: 620, lane: 1, w: 84, h: 78, passed: false, bob: 1 },
@@ -56,6 +58,8 @@ export function stageScene(game, name) {
     game.lives = 2;
     game.shield = true;
     game.turkey.lane = 0;
+    game.turkey.laneY = LANE_Y[0];
+    game.turkey.laneScale = LANE_SCALE[0];
     game.turkey.jumpY = 34;
     w.obstacles = [
       { kind: 'knife', x: 560, lane: 0, w: 70, h: 110, passed: false, bob: 1 },

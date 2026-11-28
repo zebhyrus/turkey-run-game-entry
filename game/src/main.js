@@ -1,5 +1,5 @@
 // Main: game state, loop, collisions, scoring and endings.
-import { VIEW_W, VIEW_H, TURKEY_X, LANE_Y, ESCAPE_METERS, START_LIVES, START_STAMINA, JUMP_VELOCITY, GRAVITY, SLIDE_TIME, HIT_INVULN, STAMINA_DRAIN, STAMINA_REGEN, FARMER_CATCH_GAP, zoneFor } from './config.js';
+import { VIEW_W, VIEW_H, TURKEY_X, LANE_Y, LANE_SCALE, ESCAPE_METERS, START_LIVES, START_STAMINA, JUMP_VELOCITY, GRAVITY, SLIDE_TIME, HIT_INVULN, STAMINA_DRAIN, STAMINA_REGEN, FARMER_CATCH_GAP, zoneFor } from './config.js';
 import { makeRandom } from './random.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -7,6 +7,25 @@ import { createWorld } from './world.js';
 import { drawWorld } from './render.js';
 import { drawHud, drawTitle, drawEnd, drawPaused } from './hud.js';
 import { sceneFromUrl, stageScene } from './shots.js';
+
+// Cubic-bezier solver (Newton iteration). easeOut is cubic-bezier(0.23, 1, 0.32, 1),
+// easeInOut is cubic-bezier(0.77, 0, 0.175, 1), both from the animation audit.
+function cubicBezier(p, x1, y1, x2, y2) {
+  if (p <= 0) return 0;
+  if (p >= 1) return 1;
+  let u = p;
+  for (let i = 0; i < 5; i++) {
+    const x = 3 * (1 - u) * (1 - u) * u * x1 + 3 * (1 - u) * u * u * x2 + u * u * u;
+    const dx = 3 * (1 - u) * (1 - u) * x1 + 6 * (1 - u) * u * (x2 - x1) + 3 * u * u * (1 - x2);
+    if (Math.abs(dx) < 1e-6) break;
+    u = Math.max(0, Math.min(1, u - (x - p) / dx));
+  }
+  return 3 * (1 - u) * (1 - u) * u * y1 + 3 * (1 - u) * u * u * y2 + u * u * u;
+}
+function easeOut(p) { return cubicBezier(p, 0.23, 1, 0.32, 1); }
+function easeInOut(p) { return cubicBezier(p, 0.77, 0, 0.175, 1); }
+
+const REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -27,9 +46,14 @@ export const game = {
   shield: false,
   sprinting: false,
   flash: 0,
+  shake: 0,
+  particles: [],
+  dustT: 0,
+  endT: 0,
+  muted: false,
   banner: null,
   staged: false,
-  turkey: { lane: 1, jumpV: 0, jumpY: 0, slideT: 0, invuln: 0, sliding: false },
+  turkey: { lane: 1, jumpV: 0, jumpY: 0, slideT: 0, slideOutT: 0, invuln: 0, sliding: false, crouchT: 0, landT: 0, settleT: 0, pendingJump: false, laneY: 636, laneScale: 1.0, laneT: 1, fromY: 636, fromScale: 1.0, lean: 0 },
   world: null,
   worldApi: null,
 };
@@ -40,6 +64,18 @@ game.worldApi = worldApi;
 
 function showBanner(text, sub, color) {
   game.banner = { text, sub: sub || '', color: color || '#ffd23f', time: 2.2 };
+}
+
+// Particles are transform/opacity only, capped at 60 live (oldest dropped).
+function addParticle(p) {
+  game.particles.push(p);
+  if (game.particles.length > 60) game.particles.shift();
+}
+
+function spawnDust(x, y, n, life) {
+  for (let i = 0; i < n; i++) {
+    addParticle({ x, y, vx: (Math.random() < 0.5 ? -1 : 1) * (40 + Math.random() * 50), vy: -20 - Math.random() * 40, life, maxLife: life, size: 3 + Math.random() * 3, color: '#c98a3d', kind: 'dust' });
+  }
 }
 
 function resetRun() {
@@ -55,14 +91,21 @@ function resetRun() {
   game.shield = false;
   game.sprinting = false;
   game.flash = 0;
+  game.shake = 0;
+  game.particles = [];
+  game.dustT = 0;
+  game.endT = 0;
   game.banner = null;
-  game.turkey = { lane: 1, jumpV: 0, jumpY: 0, slideT: 0, invuln: 0, sliding: false };
+  game.turkey = { lane: 1, jumpV: 0, jumpY: 0, slideT: 0, slideOutT: 0, invuln: 0, sliding: false, crouchT: 0, landT: 0, settleT: 0, pendingJump: false, laneY: 636, laneScale: 1.0, laneT: 1, fromY: 636, fromScale: 1.0, lean: 0 };
+  audio.setMusicLevel(0.5);
   statusEl.textContent = 'Run started. Escape 1500 meters.';
 }
 
 function endRun(ending) {
   game.phase = 'end';
   game.ending = ending;
+  game.endT = 0;
+  audio.setMusicLevel(0.25);
   if (ending === 'escaped') {
     game.score += 5000;
     showBanner('ESCAPED!', '', '#4e9b47');
@@ -88,6 +131,13 @@ function takeHit(kind) {
   game.lives -= 1;
   game.combo = 0;
   game.flash = 1;
+  game.shake = REDUCED ? 0 : 1;
+  if (!REDUCED) {
+    const colors = ['#fff', '#c1442e', '#e8b04b'];
+    for (let i = 0; i < 12; i++) {
+      addParticle({ x: TURKEY_X, y: t.laneY + 10, vx: (Math.random() * 2 - 1) * 160, vy: -40 - Math.random() * 100, life: 0.7, maxLife: 0.7, size: 4 + Math.random() * 3, color: colors[i % 3], kind: 'feather' });
+    }
+  }
   t.invuln = HIT_INVULN;
   worldApi.farmerHit();
   audio.hit();
@@ -99,6 +149,15 @@ function takeHit(kind) {
 
 function collectPickup(p) {
   p.taken = true;
+  if (!REDUCED) {
+    for (let i = 0; i < 6; i++) {
+      addParticle({ x: p.x, y: LANE_Y[p.lane] - 10, vx: (Math.random() * 2 - 1) * 50, vy: (Math.random() * 2 - 1) * 50, life: 0.4, maxLife: 0.4, size: 3 + Math.random() * 3, color: '#ffd23f', kind: 'sparkle' });
+    }
+  } else {
+    for (let i = 0; i < 6; i++) {
+      addParticle({ x: p.x, y: LANE_Y[p.lane] - 10, vx: 0, vy: 0, life: 0.4, maxLife: 0.4, size: 3 + Math.random() * 3, color: '#ffd23f', kind: 'sparkle' });
+    }
+  }
   if (p.kind === 'corn') {
     game.corn += 1;
     game.score += 50;
@@ -132,17 +191,53 @@ function update(dt) {
   game.time += dt;
   if (game.banner && game.banner.time < 90) game.banner.time -= dt;
   if (game.flash > 0) game.flash -= dt * 1.4;
+  if (game.shake > 0) game.shake = Math.max(0, game.shake - dt / 0.35);
+  if (game.phase === 'end') game.endT += dt;
   if (game.phase !== 'run') return;
   const t = game.turkey;
   const w = game.world;
   if (t.invuln > 0) t.invuln -= dt;
-  if (t.slideT > 0) { t.slideT -= dt; t.sliding = t.slideT > 0; } else t.sliding = false;
+  if (t.crouchT > 0) t.crouchT -= dt;
+  if (t.landT > 0) { t.landT -= dt; if (t.landT <= 0) t.settleT = 0.16; }
+  if (t.settleT > 0) t.settleT -= dt;
+  if (t.slideOutT > 0) t.slideOutT -= dt;
+  if (t.pendingJump && t.crouchT <= 0) { t.jumpV = JUMP_VELOCITY; t.pendingJump = false; }
+  if (t.laneT < 1) {
+    t.laneT = Math.min(1, t.laneT + dt / 0.18);
+    const p = easeInOut(t.laneT);
+    t.laneY = t.fromY + (LANE_Y[t.lane] - t.fromY) * p;
+    t.laneScale = t.fromScale + (LANE_SCALE[t.lane] - t.fromScale) * p;
+  }
+  t.lean = (t.laneT < 1) ? (LANE_Y[t.lane] - t.fromY) * 0.0009 * (1 - easeInOut(t.laneT)) : 0;
+  if (t.slideT > 0) {
+    t.slideT -= dt;
+    t.sliding = t.slideT > 0;
+    if (!t.sliding && t.slideOutT <= 0) t.slideOutT = 0.16;
+  } else t.sliding = false;
+  const prevJumpY = t.jumpY;
   if (t.jumpV !== 0 || t.jumpY > 0) {
     t.jumpV -= GRAVITY * dt;
     t.jumpY += t.jumpV * dt;
-    if (t.jumpY <= 0) { t.jumpY = 0; t.jumpV = 0; }
+    if (t.jumpY <= 0) {
+      t.jumpY = 0; t.jumpV = 0;
+      if (prevJumpY > 0) {
+        t.landT = 0.12;
+        if (!REDUCED) spawnDust(TURKEY_X, t.laneY + 70, 8, 0.45);
+      }
+    }
   }
   const wantSprint = game.sprinting && game.stamina > 0;
+  if (wantSprint && !REDUCED) {
+    game.dustT -= dt;
+    if (game.dustT <= 0) { spawnDust(TURKEY_X, t.laneY + 70, 1, 0.35); game.dustT = 0.06; }
+  }
+  for (const p of game.particles) {
+    p.life -= dt;
+    if (p.kind === 'feather') p.vy += 300 * dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+  }
+  game.particles = game.particles.filter((p) => p.life > 0);
   if (wantSprint) game.stamina = Math.max(0, game.stamina - STAMINA_DRAIN * dt);
   else game.stamina = Math.min(100, game.stamina + STAMINA_REGEN * dt);
   const prevZone = w.zone;
@@ -151,6 +246,7 @@ function update(dt) {
     const names = ['ZONE 2: THE BARN!', 'ZONE 3: FOREST EDGE!'];
     showBanner(names[w.zone - 1], w.zone === 1 ? 'The guard dog is loose' : 'Almost free. The trees are close', '#ffd23f');
     audio.zone();
+    if (REDUCED) w.zoneBlend = 1;
   }
   game.score += w.speed * dt * 0.35;
   for (const o of w.obstacles) {
@@ -165,6 +261,13 @@ function update(dt) {
       }
     }
     if (obstacleHit(o)) takeHit(o.kind);
+  }
+  for (const o of w.obstacles) {
+    if (o.warned !== true && o.kind === 'knife' && o.x < 900) { o.warned = true; audio.warn(); }
+  }
+  if (w.rollingOven && w.rollingOven.warned !== true && w.rollingOven.x < 900) {
+    w.rollingOven.warned = true;
+    audio.warn();
   }
   if (w.dog && !w.dog.passed) {
     if (w.dog.x < TURKEY_X - 90) { w.dog.passed = true; game.combo += 1; game.score += 30; }
@@ -207,7 +310,11 @@ function render() {
     drawTitle(ctx, game);
     return;
   }
+  const shakeAmp = REDUCED ? 0 : easeOut(game.shake);
+  ctx.save();
+  ctx.translate((Math.random() * 2 - 1) * 10 * shakeAmp, (Math.random() * 2 - 1) * 8 * shakeAmp);
   drawWorld(ctx, game, game.time);
+  ctx.restore();
   drawHud(ctx, game);
   if (game.phase === 'end') drawEnd(ctx, game);
   if (game.paused) drawPaused(ctx);
@@ -226,15 +333,15 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 
-const input = createInput(canvas, {
-  laneDown() { if (game.phase === 'run') game.turkey.lane = Math.min(2, game.turkey.lane + 1); },
-  laneUp() { if (game.phase === 'run') game.turkey.lane = Math.max(0, game.turkey.lane - 1); },
+const hooks = {
+  laneDown() { if (game.phase === 'run') { const t = game.turkey; t.lane = Math.min(2, t.lane + 1); t.fromY = t.laneY; t.fromScale = t.laneScale; t.laneT = 0; } },
+  laneUp() { if (game.phase === 'run') { const t = game.turkey; t.lane = Math.max(0, t.lane - 1); t.fromY = t.laneY; t.fromScale = t.laneScale; t.laneT = 0; } },
   jump() {
     audio.unlock();
     if (game.phase === 'title') { resetRun(); return; }
     if (game.phase === 'end') return;
     const t = game.turkey;
-    if (t.jumpY === 0 && t.jumpV === 0) { t.jumpV = JUMP_VELOCITY; audio.jump(); }
+    if (t.jumpY === 0 && t.jumpV === 0 && t.crouchT <= 0) { t.crouchT = 0.09; t.pendingJump = true; audio.jump(); }
   },
   slide() {
     if (game.phase !== 'run') return;
@@ -246,7 +353,7 @@ const input = createInput(canvas, {
     audio.unlock();
     if (game.phase === 'title' || game.phase === 'end') resetRun();
   },
-  mute(m) { audio.setMuted(m); },
+  mute(m) { game.muted = m; audio.setMuted(m); },
   pause(p) { game.paused = p; },
   restart() { if (game.phase === 'end' || game.phase === 'run') resetRun(); },
   click(x, y) {
@@ -261,9 +368,28 @@ const input = createInput(canvas, {
       return;
     }
     const t = game.turkey;
-    if (t.jumpY === 0 && t.jumpV === 0) { t.jumpV = JUMP_VELOCITY; audio.jump(); }
+    if (t.jumpY === 0 && t.jumpV === 0 && t.crouchT <= 0) { t.crouchT = 0.09; t.pendingJump = true; audio.jump(); }
   },
-});
+};
+const input = createInput(canvas, hooks);
+
+// Touch buttons (mobile): same hooks as the keyboard, feedback on pointerdown.
+function touchBtn(id, down, up) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.addEventListener('pointerdown', (e) => { e.preventDefault(); down(); });
+  if (up) {
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    el.addEventListener('pointerleave', up);
+  }
+}
+touchBtn('btn-left', () => hooks.laneDown());
+touchBtn('btn-right', () => hooks.laneUp());
+touchBtn('btn-jump', () => hooks.jump());
+touchBtn('btn-slide', () => hooks.slide());
+touchBtn('btn-sprint', () => hooks.sprint(true), () => hooks.sprint(false));
+if (new URLSearchParams(window.location.search).get('touch') === '1') document.body.classList.add('show-touch');
 
 window.addEventListener('resize', resize);
 resize();
