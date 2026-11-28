@@ -6,9 +6,15 @@
 // over 600 ms, the same timing as v2. No shadows: flat warm lighting.
 
 const ZONE_STYLE = [
-  { name: 'Farmyard', ground: 0xc9a86a, groundFar: 0xb89355, sky: 0xffe3b3, fog: 0xf2cf9a, tree: 0x7fae4c },
-  { name: 'Barn', ground: 0xa87f4e, groundFar: 0x966f42, sky: 0xf7c98f, fog: 0xe8b878, tree: 0x6d9a3e },
-  { name: 'Forest Edge', ground: 0x6f8f4f, groundFar: 0x5d7d42, sky: 0xcfe0a8, fog: 0xaec98a, tree: 0x3f7031 },
+  // v3.1 polish: the v3 palette was all one warm tan family (pale cream
+  // sky, tan ground, tan fog), so the scene washed out and the white
+  // clouds vanished against the sky. Each zone now gets a sky that
+  // contrasts its ground: soft blue over the farmyard, golden afternoon
+  // over the barn, pale green over the forest. Fog stays warm at the
+  // horizon so the ground-to-sky blend still reads as autumn haze.
+  { name: 'Farmyard', ground: 0xbf9a58, groundFar: 0xb89355, sky: 0x8ec8e8, fog: 0xe8d3a8, tree: 0x6f9e3e },
+  { name: 'Barn', ground: 0xa87f4e, groundFar: 0x966f42, sky: 0xf2a35e, fog: 0xe8b878, tree: 0x5d8a34 },
+  { name: 'Forest Edge', ground: 0x6f8f4f, groundFar: 0x5d7d42, sky: 0xa9c98b, fog: 0xaec98a, tree: 0x3f7031 },
 ];
 
 export function buildZones(THREE, scene) {
@@ -37,10 +43,12 @@ export function buildZones(THREE, scene) {
   scene.add(track);
 
   // Scrolling ground detail: tufts + pebbles recycled by distance.
+  // 32, down from 42 in v3: the hills and blob shadows added in v3.1
+  // take the freed draw calls, and 32 tufts still cover the ground.
   const tuftGeo = new THREE.ConeGeometry(0.22, 0.55, 4);
   const tuftMat = lambert(0x8a9a3c);
   const tufts = [];
-  for (let i = 0; i < 42; i++) {
+  for (let i = 0; i < 32; i++) {
     const tuft = new THREE.Mesh(tuftGeo, tuftMat);
     tuft.position.set((Math.random() - 0.5) * 70, 0.25, -Math.random() * 110);
     if (Math.abs(tuft.position.x) < 6.5) tuft.position.x += Math.sign(tuft.position.x || 1) * 8;
@@ -87,9 +95,24 @@ export function buildZones(THREE, scene) {
     const side = i % 2 === 0 ? -1 : 1;
     tree.position.set(side * (11 + Math.random() * 14), 0, -Math.random() * 110);
     tree.userData.baseZ = tree.position.z;
-    tree.scale.setScalar(0.8 + Math.random() * 0.9);
+    // v3.1: bigger (0.8-1.7 -> 1.0-2.0) so the trees read as trees
+    // instead of small cones lost against the horizon.
+    tree.scale.setScalar(1.0 + Math.random() * 1.0);
     scene.add(tree);
     trees.push(tree);
+  }
+
+  // Distant hills: three wide flat cones on the horizon, one shared
+  // geometry + material (+3 draw calls). Static — they are far enough
+  // that scrolling would be invisible — and fog-tinted so they sit
+  // behind the trees instead of competing with them.
+  const hillGeo = new THREE.ConeGeometry(1, 1, 7);
+  const hillMat = lambert(0x7d9b52);
+  for (const [hx, hz, hs] of [[-26, -82, 26], [2, -92, 34], [28, -80, 24]]) {
+    const hill = new THREE.Mesh(hillGeo, hillMat);
+    hill.scale.set(hs, hs * 0.22, hs * 0.45);
+    hill.position.set(hx, 0, hz);
+    scene.add(hill);
   }
 
   // Barn (zone 1 dressing): red box + prism roof, parked at the side.
@@ -123,7 +146,9 @@ export function buildZones(THREE, scene) {
 
   // Clouds: unlit white, like the flight game (Lambert clouds came out
   // dark grey under the warm fog). Fog still tints them pale at distance.
-  const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  // v3.1: fog: false — fog was tinting them grey-beige against the new
+  // blue sky; white clouds need to stay white to read.
+  const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false });
   const cloudGeo = new THREE.BoxGeometry(6, 1.2, 2.5);
   const clouds = [];
   for (let i = 0; i < 5; i++) {
@@ -133,7 +158,11 @@ export function buildZones(THREE, scene) {
     b.scale.setScalar(0.6);
     b.position.set(2.5, 0.5, 0.4);
     cloud.add(a, b);
-    cloud.position.set((Math.random() - 0.5) * 70, 16 + Math.random() * 6, -30 - Math.random() * 60);
+    // v3.1: lower (16-22 -> 12-17) and bigger (x1.3) so the clouds
+    // actually read in the frame; against the new blue Farmyard sky
+    // the white finally has something to stand out from.
+    cloud.scale.setScalar(1.3);
+    cloud.position.set((Math.random() - 0.5) * 70, 12 + Math.random() * 5, -30 - Math.random() * 60);
     scene.add(cloud);
     clouds.push(cloud);
   }

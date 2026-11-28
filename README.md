@@ -14,7 +14,11 @@ Thanksgiving is coming and you are the main course. Run 1500 meters from the Far
 node serve.ts
 ```
 
-Then open http://localhost:8080 in desktop Chrome. No build step and no network. Every sprite and sound is drawn and synthesized by the game itself.
+Then open http://localhost:8080 in desktop Chrome. No build step and no network. Every sprite is drawn by the game itself and every sound effect is synthesized with WebAudio.
+
+## Music and credits
+
+The music loop is "Nano Hoedown" by Kevin MacLeod, licensed CC BY 3.0, found through [Openverse](https://api.openverse.org/v1/audio/?q=hoedown) and vendored as `game/assets/music.mp3` (4,919,151 bytes, 153.65 seconds, MP3 44.1 kHz stereo) so the game plays it with no network request. Source: https://commons.wikimedia.org/w/index.php?curid=64734277 — License: https://creativecommons.org/licenses/by/3.0/
 
 ## How to play
 
@@ -36,7 +40,7 @@ Then open http://localhost:8080 in desktop Chrome. No build step and no network.
 2. game/src/config.js holds tuning, zones and goals.
 3. game/src/random.js holds the seeded random used for staging.
 4. game/src/input.js holds keyboard and mouse input.
-5. game/src/audio.js holds synthesized WebAudio sound.
+5. game/src/audio.js holds synthesized WebAudio sound effects and the vendored music loop (see Music and credits above).
 6. game/src/world.js holds spawning, the farmer, the dog and pickups.
 7. game/src/render.js holds the hand drawn farm world and characters.
 8. game/src/hud.js holds the HUD, title screen and end screen.

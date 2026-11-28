@@ -57,10 +57,38 @@ export function createRenderer3D(canvas) {
   const lookBase = new THREE.Vector3(0, 1.2, -14);
 
   // Flat warm lighting: hemisphere + one directional, no shadow maps.
-  scene.add(new THREE.HemisphereLight(0xfff2d8, 0x8a7a5a, 0.95));
-  const sun = new THREE.DirectionalLight(0xffe8b0, 1.15);
-  sun.position.set(12, 22, 8);
+  // v3.1 polish: a touch less ambient and a stronger sun, so the Lambert
+  // models get more modelling instead of washing out; plus a cool fill
+  // from ahead-left so obstacle fronts (which face the camera) are not
+  // left in the sun's shadow. Lights cost no draw calls.
+  scene.add(new THREE.HemisphereLight(0xfff2d8, 0x8a7a5a, 0.8));
+  const sun = new THREE.DirectionalLight(0xffdf9e, 1.35);
+  sun.position.set(10, 20, 10);
   scene.add(sun);
+  const fill = new THREE.DirectionalLight(0xbfd9ff, 0.35);
+  fill.position.set(-8, 10, -14);
+  scene.add(fill);
+
+  // Blob shadows: cheap grounding for the three moving characters.
+  // One shared geometry + material, y = 0.04 to sit above the track
+  // (track is at 0.02) without z-fighting. No shadow maps (too heavy
+  // for a phone GPU), and no per-obstacle blobs (that would add up to
+  // ~12 draw calls); the turkey, farmer and dog are the ones that move
+  // and read as floating without one. +3 draw calls.
+  const blobGeo = new THREE.CircleGeometry(1, 20);
+  const blobMat = new THREE.MeshBasicMaterial({ color: 0x1a0f06, transparent: true, opacity: 0.25, depthWrite: false });
+  function makeBlob(scale) {
+    const m = new THREE.Mesh(blobGeo, blobMat);
+    m.rotation.x = -Math.PI / 2;
+    m.position.y = 0.04;
+    m.scale.setScalar(scale);
+    m.visible = false;
+    scene.add(m);
+    return m;
+  }
+  const turkeyBlob = makeBlob(1.15);
+  const farmerBlob = makeBlob(1.3);
+  const dogBlob = makeBlob(1.0);
 
   const zones = buildZones(THREE, scene);
   const turkey = buildTurkey(THREE);
@@ -142,6 +170,11 @@ export function createRenderer3D(canvas) {
     zones.update(dt, t, view.distancePx || 0, !!view.reducedMotion);
 
     turkey.update(tk, dt, t);
+    // Blob shadow under the turkey: stays on the ground, shrinks a
+    // little as the turkey jumps so the height still reads.
+    turkeyBlob.visible = true;
+    turkeyBlob.position.x = tk.x || 0;
+    turkeyBlob.scale.setScalar(Math.max(0.7, 1.15 - (tk.y || 0) * 0.06));
 
     // Farmer: chases from behind, but offset to the side of the turkey.
     // Dead-centre behind the turkey he would stand between the chase
@@ -153,8 +186,12 @@ export function createRenderer3D(canvas) {
       const fx = (tk.x || 0) >= 0 ? (tk.x || 0) - 4.2 : (tk.x || 0) + 4.2;
       farmer.position.set(Math.max(-5.5, Math.min(5.5, fx)), 0, Math.min(view.farmer.gapPx * K, 10.5));
       farmer.userData.tick(t, dt, { runPhase: view.farmer.runPhase });
+      farmerBlob.visible = true;
+      farmerBlob.position.x = farmer.position.x;
+      farmerBlob.position.z = farmer.position.z;
     } else {
       farmer.visible = false;
+      farmerBlob.visible = false;
     }
 
     // Guard dog: runs in its lane at its 2D x.
@@ -162,8 +199,12 @@ export function createRenderer3D(canvas) {
       dog.visible = true;
       dog.position.set((view.dog.lane - 1) * LANE_X, 0, PX(view.dog.xPx, tx));
       dog.userData.tick(t, dt, { runPhase: view.dog.runPhase });
+      dogBlob.visible = true;
+      dogBlob.position.x = dog.position.x;
+      dogBlob.position.z = dog.position.z;
     } else {
       dog.visible = false;
+      dogBlob.visible = false;
     }
 
     // Obstacles: sync the live set to the view list by index id.
@@ -239,10 +280,20 @@ export function createRenderer3D(canvas) {
       camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
       camera.updateProjectionMatrix();
     }
+    // Title screen: dolly in (z 11.5 -> 9.2, y 7 -> 5.6) so the turkey
+    // reads big instead of small and half-hidden behind the PRESS ENTER
+    // line (v3 shortcoming, user report 2026-11-28). The look target
+    // rises a little so the bigger turkey sits lower in the frame, clear
+    // of the title block. The chase lerp eases the camera back out when
+    // the run starts.
+    const idle = !!tk.idle;
+    const baseY = idle ? 5.6 : camBase.y;
+    const baseZ = idle ? 9.2 : camBase.z;
+    const lookY = idle ? 1.6 : 1.2;
     camTarget.set(
       (tk.x || 0) * 0.55 + camBase.x,
-      camBase.y + (tk.y || 0) * 0.35,
-      camBase.z
+      baseY + (tk.y || 0) * 0.35,
+      baseZ
     );
     const lag = 1 - Math.exp(-dt * 7);
     camPos.lerp(camTarget, lag);
@@ -251,7 +302,7 @@ export function createRenderer3D(canvas) {
     const sh = view.shake || { x: 0, y: 0 };
     camera.position.x += (sh.x || 0) * K * 0.6;
     camera.position.y += (sh.y || 0) * K * 0.6;
-    lookAt.set((tk.x || 0) * 0.8, 1.2 + (tk.y || 0) * 0.4, lookBase.z);
+    lookAt.set((tk.x || 0) * 0.8, lookY + (tk.y || 0) * 0.4, lookBase.z);
     camera.lookAt(lookAt);
 
     renderer.render(scene, camera);

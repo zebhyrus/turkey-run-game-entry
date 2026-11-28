@@ -1,12 +1,14 @@
-// Synthesised sound: every effect is built with WebAudio, no audio files.
+// Sound: SFX are synthesised with WebAudio; the music loop is a real
+// recorded track vendored in game/assets/music.mp3 (no network at runtime).
 export function createAudio() {
   let ctx = null;
   let muted = false;
   let musicGain = null;
   let musicLevel = 0.5;
-  let musicTimer = null;
-  let musicStep = 0;
-  let musicNextTime = 0;
+  let musicBuf = null;      // decoded AudioBuffer for the vendored track
+  let musicSrc = null;      // live looping BufferSource, null when stopped
+  let musicWanted = false;  // start requested before the buffer was ready
+  let musicLoading = null;  // promise resolving when the track is decoded
 
   function ensure() {
     if (!ctx) {
@@ -38,31 +40,40 @@ export function createAudio() {
     osc.stop(start + dur);
   }
 
-  // Music: 100 BPM, 8th note 0.30 s, two-bar 32-step C major pentatonic loop.
-  const MELODY = [659.25, 783.99, 880, 783.99, 659.25, 587.33, 523.25, 0, 659.25, 783.99, 880, 1046.5, 880, 783.99, 659.25, 0, 587.33, 659.25, 783.99, 659.25, 587.33, 523.25, 587.33, 0, 523.25, 587.33, 659.25, 783.99, 659.25, 587.33, 523.25, 0];
-  const BASS = [261.63, 261.63, 392, 392, 440, 440, 392, 261.63];
-  const STEP_DUR = 0.3;
-
-  function scheduleStep(step, when) {
-    const m = MELODY[step % 32];
-    if (m) tone(m, 0.26, 'triangle', 0.07, undefined, when, musicGain);
-    if (step % 4 === 0) tone(BASS[(step / 4) % 8], 0.26, 'sine', 0.09, undefined, when, musicGain);
+  // Music: "Nano Hoedown" by Kevin MacLeod, CC BY 3.0, found on Openverse
+  // (see README.md for the attribution) and vendored as
+  // game/assets/music.mp3 — no CDN, no network while the game runs.
+  // Fetched and decoded eagerly at load so it is ready by the first
+  // gesture; playback itself starts only in unlock(), after the player's
+  // first gesture, per the autoplay policy. Loops forever; M mutes it
+  // together with the SFX through musicGain, exactly as before.
+  function loadMusic() {
+    if (musicLoading) return musicLoading;
+    musicLoading = fetch('./assets/music.mp3')
+      .then((r) => { if (!r.ok) throw new Error(`music HTTP ${r.status}`); return r.arrayBuffer(); })
+      .then((buf) => ensure().decodeAudioData(buf))
+      .then((decoded) => { musicBuf = decoded; })
+      .catch((err) => { console.warn('[music] vendored track failed to load:', err); });
+    return musicLoading;
   }
+  loadMusic();
 
   function startMusic() {
     const ac = ensure();
-    if (!ac || musicTimer) return;
-    musicStep = 0;
-    musicNextTime = ac.currentTime + 0.1;
-    musicTimer = setInterval(() => {
-      const ac2 = ensure();
-      if (!ac2) return;
-      while (musicNextTime < ac2.currentTime + 0.25) {
-        scheduleStep(musicStep, musicNextTime);
-        musicStep = (musicStep + 1) % 32;
-        musicNextTime += STEP_DUR;
-      }
-    }, 100);
+    if (!ac || musicSrc) return;
+    if (!musicBuf) {
+      // Not decoded yet (slow load): start as soon as it is ready.
+      musicWanted = true;
+      loadMusic().then(() => { if (musicWanted && !musicSrc) startMusic(); });
+      return;
+    }
+    musicWanted = false;
+    const src = ac.createBufferSource();
+    src.buffer = musicBuf;
+    src.loop = true;
+    src.connect(musicGain);
+    src.start();
+    musicSrc = src;
   }
 
   function noise(dur, vol) {
@@ -86,7 +97,8 @@ export function createAudio() {
     unlock() { ensure(); startMusic(); },
     setMuted(m) { muted = m; if (musicGain) musicGain.gain.value = m ? 0 : musicLevel; },
     setMusicLevel(v) { musicLevel = v; if (musicGain && !muted) musicGain.gain.value = v; },
-    stopMusic() { if (musicTimer) { clearInterval(musicTimer); musicTimer = null; } },
+    stopMusic() { musicWanted = false; if (musicSrc) { try { musicSrc.stop(); } catch { /* already stopped */ } musicSrc.disconnect(); musicSrc = null; } },
+    musicStatus() { return { loaded: !!musicBuf, duration: musicBuf ? musicBuf.duration : 0, playing: !!musicSrc, wanted: musicWanted }; },
     jump() { tone(280, 0.18, 'sine', 0.22, 620); },
     warn() { tone(660, 0.08, 'square', 0.14); setTimeout(() => tone(880, 0.08, 'square', 0.14), 90); },
     corn() { tone(880, 0.09, 'triangle', 0.2, 1320); setTimeout(() => tone(1320, 0.1, 'triangle', 0.16, 1760), 70); },

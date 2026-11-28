@@ -29,6 +29,14 @@ export function buildTurkey(THREE) {
   const body = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.0, 1.35), brown);
   body.position.y = 1.05;
   g.add(body);
+  // Back saddle: a darker feather layer on the back. The chase camera now
+  // sees the turkey from behind (rotation.y = PI below), so the back needs
+  // its own read instead of a flat brown box. Child of the body so it
+  // follows the slide pitch and the run bob.
+  const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.26, 0.72), darkBrown);
+  saddle.position.set(0, 0.42, -0.32);
+  saddle.rotation.x = -0.18;
+  body.add(saddle);
   const chest = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.7, 0.5), cream);
   chest.position.set(0, 0.95, 0.55);
   g.add(chest);
@@ -54,15 +62,17 @@ export function buildTurkey(THREE) {
   g.add(headG);
 
   // Tail fan: 5 flattened boxes, fanned. Follow-through lags this group.
+  // Slightly larger and wider than v3: the chase camera now sees the
+  // turkey from behind, so the fan is the turkey's signature from the back.
   const tailG = new THREE.Group();
   tailG.position.set(0, 1.15, -0.7);
-  const tailGeo = new THREE.BoxGeometry(0.34, 1.15, 0.08);
+  const tailGeo = new THREE.BoxGeometry(0.38, 1.3, 0.08);
   const tailMats = [darkBrown, brown, darkBrown, brown, darkBrown];
   const tails = [];
   for (let i = -2; i <= 2; i++) {
     const f = new THREE.Mesh(tailGeo, tailMats[i + 2]);
-    f.position.set(i * 0.3, 0.45, -i * i * 0.04);
-    f.rotation.z = -i * 0.32;
+    f.position.set(i * 0.34, 0.5, -i * i * 0.04);
+    f.rotation.z = -i * 0.36;
     f.rotation.x = -0.25;
     tailG.add(f);
     tails.push(f);
@@ -120,7 +130,16 @@ export function buildTurkey(THREE) {
       g.position.set(s.x || 0, s.y || 0, 0);
       // Squash & stretch: scale about the feet (group origin is at ground).
       g.scale.set(s.scaleX || 1, s.scaleY || 1, s.scaleX || 1);
-      g.rotation.z = s.lean || 0;
+      // Face AWAY from the chase camera: forward is -Z (down the track).
+      // The model is built facing +Z (beak at +0.45, tail at -0.7), so a
+      // 180 deg Y turn puts the tail fan toward the player, as the user
+      // asked 2026-11-28 (v3 showed the beak and face). Lean is negated:
+      // the Y flip mirrors a Z roll in world space, and negating it keeps
+      // the world lean direction the same as v3 for a given lane change.
+      // All other poses are in the model's local frame, so they rotate
+      // with it and stay correct (slide pitch, leg swing, tail lag).
+      g.rotation.y = Math.PI;
+      g.rotation.z = -(s.lean || 0);
       // Slide pose: pitch the body forward and drop it low.
       const sl = s.slideAmount || 0;
       body.rotation.x = sl * 0.9;

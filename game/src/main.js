@@ -331,8 +331,16 @@ function loop(now) {
 }
 
 const hooks = {
-  laneDown() { if (game.phase === 'run') { const t = game.turkey; t.lane = Math.min(2, t.lane + 1); t.fromY = t.laneY; t.fromScale = t.laneScale; t.laneT = 0; } },
-  laneUp() { if (game.phase === 'run') { const t = game.turkey; t.lane = Math.max(0, t.lane - 1); t.fromY = t.laneY; t.fromScale = t.laneScale; t.laneT = 0; } },
+  // Lane hooks: A / ArrowLeft / ◀ call laneDown, D / ArrowRight / ▶ call
+  // laneUp (input.js + touch buttons). In the v2 2D view "down" meant a
+  // larger laneY (a lower row on screen), so laneDown did lane + 1. In the
+  // v3 3D chase view lane 0 is the LEFT column (adapter: x = (laneY - 636)
+  // / 88 * 3.2), so that mapping put ◀ on the right side of the screen —
+  // reported by the user 2026-11-28 after playing v3 on his phone. Fixed:
+  // laneDown now moves toward lane 0 (screen left), laneUp toward lane 2
+  // (screen right). Simulation rules untouched; only the direction sign.
+  laneDown() { if (game.phase === 'run') { const t = game.turkey; t.lane = Math.max(0, t.lane - 1); t.fromY = t.laneY; t.fromScale = t.laneScale; t.laneT = 0; } },
+  laneUp() { if (game.phase === 'run') { const t = game.turkey; t.lane = Math.min(2, t.lane + 1); t.fromY = t.laneY; t.fromScale = t.laneScale; t.laneT = 0; } },
   jump() {
     audio.unlock();
     if (game.phase === 'title') { resetRun(); return; }
@@ -402,5 +410,6 @@ if (scene) {
 }
 window.__game = game;
 window.__input = input;
+window.__audio = audio;
 window.__renderer3dStats = () => adapter3d.stats();
 requestAnimationFrame(loop);

@@ -167,7 +167,9 @@ export function goalDone(game) {
 }
 
 export function drawTitle(ctx, game) {
-  ctx.fillStyle = 'rgba(43,26,18,0.55)';
+  // v3.1: overlay 0.55 -> 0.45 so the 3D scene (and the bigger title
+  // turkey, now dollied in by the chase camera) shows through more.
+  ctx.fillStyle = 'rgba(43,26,18,0.45)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const floatY = reduced ? 0 : Math.sin(game.time * 1.6) * 6;
@@ -211,11 +213,14 @@ export function drawTitle(ctx, game) {
   ctx.globalAlpha = pulse;
   ctx.fillStyle = '#ffd23f';
   ctx.font = 'bold 34px sans-serif';
-  ctx.fillText('PRESS ENTER OR CLICK TO START', 640, 610);
+  // v3.1: 610 -> 690, legend 660 -> 730. The title turkey is bigger now
+  // (closer chase camera) and sat behind the PRESS ENTER line in v3;
+  // the line moves below it instead of across it.
+  ctx.fillText('PRESS ENTER OR CLICK TO START', 640, 690);
   ctx.globalAlpha = 1;
   ctx.fillStyle = '#ffe9a8';
   ctx.font = 'bold 18px sans-serif';
-  ctx.fillText('A D lanes   W jump   S slide   SPACE sprint   CLICK jump', 640, 660);
+  ctx.fillText('A D lanes   W jump   S slide   SPACE sprint   CLICK jump', 640, 730);
   ctx.textAlign = 'left';
 }
 
