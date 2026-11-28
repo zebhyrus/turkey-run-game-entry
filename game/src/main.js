@@ -5,7 +5,7 @@ import { createInput } from './input.js';
 import { createAudio } from './audio.js';
 import { createWorld } from './world.js';
 import { createAdapter3D } from './adapter3d.js';
-import { drawHud, drawTitle, drawEnd, drawPaused } from './hud.js';
+import { drawHud, drawTitle, drawEnd, drawPaused, loadBestScore, saveBestScore } from './hud.js';
 import { sceneFromUrl, stageScene } from './shots.js';
 
 // Cubic-bezier solver (Newton iteration). easeOut is cubic-bezier(0.23, 1, 0.32, 1),
@@ -39,6 +39,10 @@ export const game = {
   ending: null,
   time: 0,
   score: 0,
+  // v3.2: best score, loaded once at boot from localStorage key
+  // 'turkey-run-best'. Score only; scoring itself is untouched.
+  bestScore: loadBestScore(),
+  isNewBest: false,
   lives: START_LIVES,
   stamina: START_STAMINA,
   combo: 0,
@@ -97,6 +101,8 @@ function resetRun() {
   game.dustT = 0;
   game.endT = 0;
   game.banner = null;
+  game.isNewBest = false;
+  game.bestScore = loadBestScore();
   game.turkey = { lane: 1, jumpV: 0, jumpY: 0, slideT: 0, slideOutT: 0, invuln: 0, sliding: false, crouchT: 0, landT: 0, settleT: 0, pendingJump: false, laneY: 636, laneScale: 1.0, laneT: 1, fromY: 636, fromScale: 1.0, lean: 0 };
   audio.setMusicLevel(0.5);
   statusEl.textContent = 'Run started. Escape 1500 meters.';
@@ -116,6 +122,17 @@ function endRun(ending) {
     showBanner('CAUGHT!', '', '#c1442e');
     audio.caught();
     statusEl.textContent = 'Caught! Final score ' + Math.floor(game.score);
+  }
+  // v3.2: best score, decided AFTER the escape bonus above is added so
+  // the compared number is the final score. Strictly greater only: a tie
+  // is not a new best. Scoring, zones, spawns and fairness untouched.
+  const finalScore = Math.floor(game.score);
+  if (finalScore > game.bestScore) {
+    game.bestScore = finalScore;
+    game.isNewBest = true;
+    saveBestScore(finalScore);
+  } else {
+    game.isNewBest = false;
   }
 }
 

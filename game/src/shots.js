@@ -86,6 +86,10 @@ export function stageScene(game, name) {
     game.combo = 9;
     game.corn = 12;
     game.knivesDodged = 14;
+    // v3.2: staged end screen shows the new-best badge and the best line,
+    // same numbers as the staged run (18460 beats any stored best here).
+    game.bestScore = 18460;
+    game.isNewBest = true;
     game.lives = 2;
     game.stamina = 41;
     w.obstacles = [];

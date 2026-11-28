@@ -1,6 +1,27 @@
 // HUD: score, distance, feathers, stamina, zone, goals, combo and banners.
 import { VIEW_W, VIEW_H, ZONES, GOALS, ESCAPE_METERS } from './config.js';
 
+// v3.2: persistent best score. One key, score only (never distance).
+// Stored as a plain integer string; a missing / corrupt value reads as 0.
+export const BEST_SCORE_KEY = 'turkey-run-best';
+export function loadBestScore() {
+  try {
+    const raw = window.localStorage.getItem(BEST_SCORE_KEY);
+    const n = raw === null ? 0 : parseInt(raw, 10);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+export function saveBestScore(value) {
+  try {
+    window.localStorage.setItem(BEST_SCORE_KEY, String(Math.max(0, Math.floor(value))));
+  } catch {
+    // Private mode / storage denied: the run still ends normally,
+    // the best score just does not persist. Never throw from the HUD.
+  }
+}
+
 // Cubic-bezier(0.23, 1, 0.32, 1) evaluated exactly (Newton iteration on x).
 function easeOut(p) {
   if (p <= 0) return 0;
@@ -126,7 +147,15 @@ export function drawHud(ctx, game) {
   ctx.fillText('A D lanes   W jump   S slide   SPACE sprint   CLICK jump   ENTER start   M sound', 640, 773);
   ctx.textAlign = 'left';
 
-  if (game.banner && game.banner.time > 0) {
+  // v3.3: no banner in the end phase. drawEnd draws the big ESCAPED! /
+  // CAUGHT! title at y 260, and this banner sits at y 300, so for the
+  // banner's 2.2 s lifetime the end text showed twice on a live end
+  // screen (pre-existing since v2: endRun shows a banner and drawHud
+  // drew banners in every phase). The end title carries the text, so
+  // the banner is skipped here only — mid-run banners are untouched,
+  // and a zone banner still alive at the moment of death is hidden
+  // too. No score, zone, spawn or fairness code touched.
+  if (game.banner && game.banner.time > 0 && game.phase !== 'end') {
     const a = Math.min(1, game.banner.time * 2);
     const age = 2.2 - game.banner.time;
     const p = game.banner.time > 2.2 ? 1 : Math.min(1, age / 0.2);
@@ -167,9 +196,13 @@ export function goalDone(game) {
 }
 
 export function drawTitle(ctx, game) {
-  // v3.1: overlay 0.55 -> 0.45 so the 3D scene (and the bigger title
-  // turkey, now dollied in by the chase camera) shows through more.
-  ctx.fillStyle = 'rgba(43,26,18,0.45)';
+  // v3.2: overlay 0.45 brown -> 0.25 cool dark. The brown 0.45 overlay was
+  // what turned the white clouds grey-beige in 1-title.png (clouds are
+  // already pure-white MeshBasicMaterial, fog: false, so the overlay was
+  // the whole cause). A cooler, lighter overlay keeps the clouds near
+  // white; the title texts gain a dark stroke below so they stay readable
+  // against the brighter sky and track.
+  ctx.fillStyle = 'rgba(30,32,48,0.25)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const floatY = reduced ? 0 : Math.sin(game.time * 1.6) * 6;
@@ -187,6 +220,9 @@ export function drawTitle(ctx, game) {
   ctx.fillStyle = '#ffd23f';
   ctx.font = 'bold 26px sans-serif';
   ctx.textAlign = 'center';
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = '#2b1a12';
+  ctx.strokeText('THANKSGIVING IS COMING AND YOU ARE THE MAIN COURSE', 640, 150);
   ctx.fillText('THANKSGIVING IS COMING AND YOU ARE THE MAIN COURSE', 640, 150);
   ctx.fillStyle = '#fff';
   ctx.font = 'bold 110px sans-serif';
@@ -196,6 +232,8 @@ export function drawTitle(ctx, game) {
   ctx.fillText('TURKEY RUN', 640, 270 + floatY);
   ctx.fillStyle = '#ffe9a8';
   ctx.font = 'bold 30px sans-serif';
+  ctx.lineWidth = 5;
+  ctx.strokeText('Outrun the farmer. Dodge the oven and the carving knife.', 640, 320 + floatY);
   ctx.fillText('Outrun the farmer. Dodge the oven and the carving knife.', 640, 320 + floatY);
   ctx.fillStyle = '#2b1a12';
   ctx.beginPath();
@@ -206,8 +244,13 @@ export function drawTitle(ctx, game) {
   ctx.fillText('3 ZONES · 3 POWER UPS · 2 ENDINGS', 640, 400 + floatY);
   ctx.fillStyle = '#fff';
   ctx.font = 'bold 22px sans-serif';
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = '#2b1a12';
+  ctx.strokeText('Farmyard · Barn · Forest Edge', 640, 460);
   ctx.fillText('Farmyard · Barn · Forest Edge', 640, 460);
+  ctx.strokeText('Farmer · Guard dog · Rolling oven', 640, 494);
   ctx.fillText('Farmer · Guard dog · Rolling oven', 640, 494);
+  ctx.strokeText('Corn · Feather sprint · Pie shield', 640, 528);
   ctx.fillText('Corn · Feather sprint · Pie shield', 640, 528);
   const pulse = 0.6 + Math.sin(game.time * 4) * 0.4;
   ctx.globalAlpha = pulse;
@@ -216,11 +259,26 @@ export function drawTitle(ctx, game) {
   // v3.1: 610 -> 690, legend 660 -> 730. The title turkey is bigger now
   // (closer chase camera) and sat behind the PRESS ENTER line in v3;
   // the line moves below it instead of across it.
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#2b1a12';
+  ctx.strokeText('PRESS ENTER OR CLICK TO START', 640, 690);
   ctx.fillText('PRESS ENTER OR CLICK TO START', 640, 690);
   ctx.globalAlpha = 1;
   ctx.fillStyle = '#ffe9a8';
   ctx.font = 'bold 18px sans-serif';
+  ctx.lineWidth = 4;
+  ctx.strokeText('A D lanes   W jump   S slide   SPACE sprint   CLICK jump', 640, 730);
   ctx.fillText('A D lanes   W jump   S slide   SPACE sprint   CLICK jump', 640, 730);
+  // v3.2: best score, bottom centre below the legend so it never covers
+  // the turkey or PRESS ENTER. 24px bold with a dark stroke stays
+  // readable on the light track on a small phone screen.
+  const best = (typeof game.bestScore === 'number') ? game.bestScore : loadBestScore();
+  ctx.fillStyle = '#ffd23f';
+  ctx.font = 'bold 24px sans-serif';
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = '#2b1a12';
+  ctx.strokeText('★ SKOR TERTINGGI: ' + best, 640, 768);
+  ctx.fillText('★ SKOR TERTINGGI: ' + best, 640, 768);
   ctx.textAlign = 'left';
 }
 
@@ -243,10 +301,32 @@ export function drawEnd(ctx, game) {
   ctx.font = 'bold 28px sans-serif';
   ctx.fillText(won ? 'The turkey made it past the Forest Edge. Dinner is cancelled.' : 'The farmer got his Thanksgiving dinner after all.', 0, 60);
   ctx.restore();
+  // v3.2: best score on the end screen. The badge is a gold pill above
+  // the panel; the best line sits inside the panel under the run stats.
+  // game.bestScore / game.isNewBest are set by endRun in main.js (live
+  // runs) and by stageScene in shots.js (the staged end screenshot).
+  // Never recompute "new best" here from score vs storage: the staged
+  // scene must not claim a record it did not earn, and a live run that
+  // merely ties the best must not show the badge.
+  const best = (typeof game.bestScore === 'number') ? game.bestScore : loadBestScore();
+  const isNewBest = !!game.isNewBest;
+  if (isNewBest) {
+    ctx.save();
+    ctx.translate(640, 352);
+    ctx.scale(popScale(et, 80), popScale(et, 80));
+    ctx.fillStyle = '#ffd23f';
+    ctx.beginPath();
+    ctx.roundRect(-190, -20, 380, 40, 20);
+    ctx.fill();
+    ctx.fillStyle = '#2b1a12';
+    ctx.font = 'bold 22px sans-serif';
+    ctx.fillText('★ SKOR TERTINGGI BARU! ★', 0, 8);
+    ctx.restore();
+  }
   ctx.save();
-  ctx.translate(640, 455);
+  ctx.translate(640, 475);
   ctx.scale(popScale(et, 80), popScale(et, 80));
-  panel(ctx, -200, -95, 400, 190);
+  panel(ctx, -200, -95, 400, 230);
   ctx.fillStyle = '#ffd23f';
   ctx.font = 'bold 18px sans-serif';
   ctx.fillText('FINAL SCORE', 0, -63);
@@ -256,9 +336,12 @@ export function drawEnd(ctx, game) {
   ctx.fillStyle = '#ffe9a8';
   ctx.font = 'bold 20px sans-serif';
   ctx.fillText(Math.floor(game.world.distance) + ' m   ·   ' + game.corn + ' corn   ·   ' + game.knivesDodged + ' knives dodged', 0, 45);
+  ctx.fillStyle = '#ffd23f';
+  ctx.font = 'bold 22px sans-serif';
+  ctx.fillText('SKOR TERTINGGI: ' + best, 0, 82);
   ctx.restore();
   ctx.save();
-  ctx.translate(640, 612);
+  ctx.translate(640, 645);
   ctx.scale(popScale(et, 160), popScale(et, 160));
   ctx.fillStyle = '#2b1a12';
   ctx.beginPath();
